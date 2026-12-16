@@ -1,0 +1,26 @@
+[project]
+name = "stt-server"
+version = "0.1.0"
+description = "Add your description here"
+readme = "README.md"
+requires-python = ">=3.12"
+dependencies = [
+    "fastapi[standard]>=0.136.0",
+    "numpy>=2.4.4",
+    "python-multipart>=0.0.26",
+    "librosa>=0.10.2",
+    "soundfile>=0.12.1",
+    "typhoon-asr>=0.1.1",
+    "uvicorn>=0.44.0",
+    "websockets>=16.0",
+]
+
+[dependency-groups]
+dev = [
+    "taskipy>=1.14.1",
+]
+
+[tool.taskipy.tasks]
+dev = "uvicorn src.main:app --reload"
+start = "fastapi run src/main.py"
+test = "pytest"
