@@ -1,7 +1,7 @@
 [project]
-name = "stt-server"
+name = "typhoon-asr-server"
 version = "0.1.0"
-description = "Add your description here"
+description = "Thai speech-to-text HTTP server built with FastAPI and Typhoon ASR."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
@@ -17,10 +17,15 @@ dependencies = [
 
 [dependency-groups]
 dev = [
+    "httpx",
+    "pytest",
     "taskipy>=1.14.1",
 ]
 
+[tool.pytest.ini_options]
+pythonpath = ["."]
+
 [tool.taskipy.tasks]
-dev = "uvicorn src.main:app --reload"
-start = "fastapi run src/main.py"
-test = "pytest"
+start = "python -m src.main"
+dev = "uvicorn src.main:app --reload --host 0.0.0.0"
+test = "pytest -q"

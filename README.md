@@ -1,58 +1,151 @@
-# Typhoon ASR STT Server
+# Typhoon ASR Server
 
-This is a Speech-to-Text (STT) server built with FastAPI and [Typhoon ASR](https://github.com/scb-10x/typhoon-asr).
+A Thai speech-to-text server. You send it audio, and it sends back the text. It runs on [Typhoon ASR](https://github.com/scb-10x/typhoon-asr) and has a small HTTP API built with FastAPI.
 
-## Prerequisites
+## What You Need
 
-- Python 3.12 or higher
-- `uv` (Fast Python package and project manager)
+- Python 3.12
+- [uv](https://docs.astral.sh/uv/) to install and run the project
+- An NVIDIA GPU is recommended. It also runs on CPU, but slower.
 
-## Installation
+## Install
 
-1. **Install `uv`** (if not already installed):
-   ```bash
-   curl -LsSf https://astral.sh/uv/install.sh | sh
-   ```
-   *(For other installation methods, see the [uv documentation](https://docs.astral.sh/uv/getting-started/installation/)).*
+1. Open a terminal in the project folder.
+2. Install the dependencies:
 
-2. **Sync dependencies**:
-   Navigate to the `stt-server` directory and run:
    ```bash
    uv sync
    ```
-   This will automatically create a virtual environment (`.venv`) and install all required dependencies (including dev dependencies like `taskipy`).
 
-## Running the Server
+## Configure
 
-This project uses `taskipy` to manage run commands.
+1. Copy the example settings file:
 
-### Development Mode
-To run the server with auto-reload enabled (ideal for development):
-```bash
-uv run task dev
-```
-*(This executes `uvicorn src.main:app --reload`)*
+   ```bash
+   cp .env.example .env
+   ```
 
-### Production Mode
-To run the server without auto-reload:
+2. Open `.env` and change any value you need. The settings are:
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ASR_MODEL` | `scb10x/typhoon-asr-realtime` | Model to load |
+| `ASR_HOST` | `0.0.0.0` | Address the server listens on |
+| `ASR_PORT` | `8000` | Port the server listens on |
+| `ASR_BOOST_PHRASES` | `เมเปิ้ล` | Words to favour, separated by commas |
+| `ASR_BOOST_ALPHA` | `3.0` | How strongly to favour those words. `0` turns it off |
+
+Environment variables set in your shell win over `.env`.
+
+## Start
+
 ```bash
 uv run task start
 ```
-*(This executes `fastapi run src/main.py`)*
 
-## API Endpoints
+The server runs at `http://localhost:8000`. Stop it with `Ctrl+C`.
 
-### `POST /transcribe/`
+## Use the API
 
-Accepts an uploaded audio file and returns the transcribed text.
+### Transcribe audio
 
-- **Request Body**: `multipart/form-data` with a `file` field containing the raw PCM audio data (s16le, 16kHz, mono).
-- **Response**: JSON containing the transcription status and text.
+`POST /transcribe/` takes a file in the form field `file`. It accepts two formats:
 
-#### Example Response
+- **WAV file.** Any sample rate or channel count. The server converts it.
+- **Raw PCM.** 16-bit signed, little-endian, 16 kHz, mono.
+
+Send a raw PCM file:
+
+```bash
+curl -X POST http://localhost:8000/transcribe/ -F "file=@sample.pcm"
+```
+
+Send a WAV file:
+
+```bash
+curl -X POST http://localhost:8000/transcribe/ -F "file=@sample.wav"
+```
+
+To make a raw PCM file from a WAV file, use [ffmpeg](https://ffmpeg.org/):
+
+```bash
+ffmpeg -i sample.wav -f s16le -ar 16000 -ac 1 sample.pcm
+```
+
+Response when it works:
+
 ```json
 {
   "status": "success",
   "text": "สวัสดีครับ"
 }
 ```
+
+Response when it fails:
+
+```json
+{
+  "status": "error",
+  "message": "ValueError: empty audio"
+}
+```
+
+### Check the server
+
+`GET /health` shows the model, the device, and the current word boost.
+
+```bash
+curl http://localhost:8000/health
+```
+
+```json
+{
+  "model": "scb10x/typhoon-asr-realtime",
+  "device": "cuda",
+  "boost": {
+    "phrases": ["เมเปิ้ล"],
+    "alpha": 3.0
+  }
+}
+```
+
+### Read the word boost
+
+`GET /boost` shows the current phrases and strength.
+
+```bash
+curl http://localhost:8000/boost
+```
+
+### Change the word boost
+
+`PUT /boost` changes the phrases and strength while the server runs. `alpha` must be 0 or more. Set it to `0` to turn the boost off.
+
+```bash
+curl -X PUT http://localhost:8000/boost \
+  -H "Content-Type: application/json" \
+  -d '{"phrases": ["เมเปิ้ล", "Maple"], "alpha": 3.0}'
+```
+
+Response:
+
+```json
+{
+  "phrases": ["เมเปิ้ล", "Maple"],
+  "alpha": 3.0
+}
+```
+
+Changes made with `PUT /boost` last only until the server restarts. To keep them, change `.env`.
+
+## Help
+
+- Check the server is up with `GET /health`.
+- If the model fails to load, check that the model name in `.env` is correct and that you have internet access for the first download.
+- For developer setup, tests, and code layout, see [docs/contributing.md](docs/contributing.md).
+
+## More
+
+| Topic | Page |
+|---|---|
+| Developer setup, tests, and code layout | [docs/contributing.md](docs/contributing.md) |

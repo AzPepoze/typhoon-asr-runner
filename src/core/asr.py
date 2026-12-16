@@ -1,103 +1,109 @@
-import os
-import wave
-import uuid
-import torch
-import librosa
-import soundfile as sf
+import tempfile
+import threading
 from pathlib import Path
-import nemo.collections.asr as nemo_asr
-from src.config import logger, SAMPLE_RATE, CHANNELS, SAMPLE_WIDTH
+
+import numpy as np
+import soundfile as sf
+
+from src.config import ASR_BOOST_ALPHA, ASR_BOOST_PHRASES, ASR_MODEL, SAMPLE_RATE, logger
+
+# ============================
+# Config
+# ============================
+
+BOOST_SOURCE_LANG = "th-TH"
+PEAK_EPSILON = 1e-8
+
+# ============================
+# Helpers
+# ============================
+
+
+def build_decoding_strategy(phrases: list[str], alpha: float) -> dict:
+    if not phrases or alpha <= 0:
+        return {"strategy": "greedy_batch"}
+    boosting_tree = {"key_phrases_list": phrases, "source_lang": BOOST_SOURCE_LANG}
+    greedy = {"boosting_tree": boosting_tree, "boosting_tree_alpha": alpha}
+    return {"strategy": "greedy_batch", "greedy": greedy}
+
+
+def normalize_peak(samples: np.ndarray) -> np.ndarray:
+    audio = np.asarray(samples, dtype=np.float32)
+    peak = float(np.max(np.abs(audio))) if audio.size else 0.0
+    return audio / (peak + PEAK_EPSILON)
+
+
+def extract_text(transcriptions) -> str:
+    if not transcriptions:
+        return ""
+    first = transcriptions[0]
+    if isinstance(first, str):
+        return first.strip()
+    if hasattr(first, "text"):
+        return str(first.text).strip()
+    return str(first).strip()
+
+
+# ============================
+# Engine
+# ============================
+
 
 class TyphoonASREngine:
     _instance = None
-    
+
     @classmethod
-    def get_instance(cls):
+    def get_instance(cls) -> "TyphoonASREngine":
         if cls._instance is None:
             cls._instance = cls()
         return cls._instance
-        
-    def __init__(self, model_name: str = "scb10x/typhoon-asr-realtime"):
+
+    def __init__(self, model_name: str = ASR_MODEL):
+        import torch
+        import nemo.collections.asr as nemo_asr
+
+        self._lock = threading.Lock()
         self.device = "cuda" if torch.cuda.is_available() else "cpu"
+        self.model_name = model_name
         logger.info(f"Loading Typhoon ASR model '{model_name}' on {self.device.upper()}...")
-        # Load the model directly using NeMo, avoiding typhoon_asr reloading it on every call.
         self.model = nemo_asr.models.ASRModel.from_pretrained(
             model_name=model_name,
-            map_location=self.device
+            map_location=self.device,
         )
-        self.model.eval() # Optimize for inference
-        self._apply_boost()
+        self.model.eval()
+        self.boost_phrases: list[str] = []
+        self.boost_alpha = 0.0
+        self.set_boost(ASR_BOOST_PHRASES, ASR_BOOST_ALPHA)
         logger.info("Typhoon ASR model loaded successfully.")
 
-    def _apply_boost(self) -> None:
-        """Biases decoding toward key phrases (the persona name ASR keeps garbling). Tested 2026-11-06: 2/13 -> 9/13 at alpha 3."""
-        phrases = [p.strip() for p in os.environ.get("ASR_BOOST_PHRASES", "เมเปิ้ล").split(",") if p.strip()]
-        alpha = float(os.environ.get("ASR_BOOST_ALPHA", "3.0"))
-        if not phrases or alpha <= 0:
-            logger.info("ASR word boost off.")
-            return
+    def set_boost(self, phrases: list[str], alpha: float) -> None:
+        """Biases decoding toward key phrases. Alpha 0 or no phrases turns it off."""
         from omegaconf import OmegaConf
-        greedy = {"boosting_tree": {"key_phrases_list": phrases, "source_lang": "th-TH"}, "boosting_tree_alpha": alpha}
-        self.model.change_decoding_strategy(OmegaConf.create({"strategy": "greedy_batch", "greedy": greedy}))
-        logger.info(f"ASR word boost on: {phrases} alpha={alpha}")
 
-    @torch.inference_mode()
-    def transcribe_file(self, input_file: str) -> str:
-        """
-        Transcribes the given audio file using the pre-loaded model.
-        It also replicates the audio normalization step required by Typhoon ASR.
-        """
-        # Normalize audio the way typhoon_asr does
-        y, sr = librosa.load(input_file, sr=None)
-        if sr != 16000:
-            y = librosa.resample(y, orig_sr=sr, target_sr=16000)
-        
-        y = y / (max(abs(y)) + 1e-8)
-        
-        processed_path = f"processed_norm_{uuid.uuid4().hex}.wav"
-        sf.write(processed_path, y, 16000)
-        
-        try:
-            transcriptions = self.model.transcribe(audio=[processed_path])
-            
-            # Extract text safely
-            if not transcriptions:
-                return ""
-                
-            text_obj = transcriptions[0]
-            if isinstance(text_obj, str):
-                return text_obj.strip()
-            elif hasattr(text_obj, "text"):
-                return str(text_obj.text).strip()
-            else:
-                return str(text_obj).strip()
-                
-        finally:
-            if os.path.exists(processed_path):
-                os.remove(processed_path)
+        strategy = OmegaConf.create(build_decoding_strategy(phrases, alpha))
+        with self._lock:
+            self.model.change_decoding_strategy(strategy)
+            self.boost_phrases = list(phrases)
+            self.boost_alpha = alpha
+        logger.info(f"ASR word boost: phrases={phrases} alpha={alpha}")
 
+    def transcribe_array(self, samples: np.ndarray) -> str:
+        audio = normalize_peak(samples)
+        with self._lock:
+            return self._transcribe_normalized(audio)
 
-def process_audio_chunk(audio_buffer: bytearray) -> str:
-    """
-    Saves the audio buffer to a temporary WAV file and transcribes it using the global ASR engine.
-    """
-    temp_filename = f"temp_chunk_{uuid.uuid4().hex}.wav"
-    try:
-        # Write buffer to .wav file
-        with wave.open(temp_filename, "wb") as wf:
-            wf.setnchannels(CHANNELS)
-            wf.setsampwidth(SAMPLE_WIDTH)
-            wf.setframerate(SAMPLE_RATE)
-            wf.writeframes(audio_buffer)
+    def _transcribe_normalized(self, audio: np.ndarray) -> str:
+        import torch
 
-        # Use the global loaded instance
-        engine = TyphoonASREngine.get_instance()
-        return engine.transcribe_file(temp_filename)
+        with torch.inference_mode():
+            try:
+                return extract_text(self.model.transcribe(audio=[audio]))
+            except (TypeError, ValueError) as error:
+                logger.warning(f"Array input not accepted ({error}); using a temporary WAV file.")
+                return self._transcribe_via_tempfile(audio)
 
-    except Exception as e:
-        logger.error(f"ASR transcription error: {e}")
-        return ""
-    finally:
-        # Clean up temporary file
-        if os.path.exists(temp_filename):
-            os.remove(temp_filename)
+    def _transcribe_via_tempfile(self, audio: np.ndarray) -> str:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            wav_path = str(Path(temp_dir) / "input.wav")
+            sf.write(wav_path, audio, SAMPLE_RATE)
+            return extract_text(self.model.transcribe(audio=[wav_path]))

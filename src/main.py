@@ -1,44 +1,62 @@
-import os
-import uuid
-import wave
-from fastapi import FastAPI, UploadFile, File
-from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
-from src.config import logger, SAMPLE_RATE, CHANNELS, SAMPLE_WIDTH
+
+import uvicorn
+from fastapi import Depends, FastAPI, File, UploadFile
+from fastapi.concurrency import run_in_threadpool
+from fastapi.middleware.cors import CORSMiddleware
+from pydantic import BaseModel, Field
+
+from src.config import ASR_HOST, ASR_PORT, ASR_SKIP_PRELOAD, clean_phrases, logger
 from src.core.asr import TyphoonASREngine
-import time
-import shutil
-import json
+from src.core.audio import decode_upload
 
-CAPTURE_DIR = os.environ.get("ASR_CAPTURE_DIR", os.path.expanduser("~/typhoon-asr/captures"))
-CAPTURE_RETAIN_S = 24 * 3600
+# ============================
+# Types
+# ============================
 
 
-def save_capture(wav_path: str, text: str) -> None:
-    """Keeps each request's audio and transcript for 24 h so ASR changes can be tested on real speech."""
-    if CAPTURE_DIR == "off":
-        return
-    try:
-        os.makedirs(CAPTURE_DIR, exist_ok=True)
-        stem = os.path.join(CAPTURE_DIR, time.strftime("%Y%m%dT%H%M%S") + f"-{uuid.uuid4().hex[:6]}")
-        shutil.copyfile(wav_path, stem + ".wav")
-        with open(stem + ".json", "w", encoding="utf-8") as f:
-            json.dump({"text": text}, f, ensure_ascii=False)
-        cutoff = time.time() - CAPTURE_RETAIN_S
-        for name in os.listdir(CAPTURE_DIR):
-            path = os.path.join(CAPTURE_DIR, name)
-            if os.path.getmtime(path) < cutoff:
-                os.remove(path)
-    except Exception as e:
-        logger.warning(f"capture save failed: {e}")
+class BoostUpdate(BaseModel):
+    phrases: list[str]
+    alpha: float = Field(ge=0)
+
+
+# ============================
+# Helpers
+# ============================
+
+
+def get_engine() -> TyphoonASREngine:
+    return TyphoonASREngine.get_instance()
+
+
+def boost_state(engine: TyphoonASREngine) -> dict:
+    return {"phrases": engine.boost_phrases, "alpha": engine.boost_alpha}
+
+
+def transcribe_upload(engine: TyphoonASREngine, data: bytes) -> str:
+    return engine.transcribe_array(decode_upload(data))
+
+
+def log_transcript(text: str) -> None:
+    if text:
+        logger.info(f"Successfully transcribed: {text}")
+    else:
+        logger.warning("No text transcribed from received audio.")
+
+
+# ============================
+# App
+# ============================
+
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     logger.info("Initializing Typhoon ASR Server...")
-    # Pre-load the model into GPU memory once on startup
-    TyphoonASREngine.get_instance()
+    if not ASR_SKIP_PRELOAD:
+        get_engine()
     yield
     logger.info("Shutting down Typhoon ASR Server...")
+
 
 app = FastAPI(title="Typhoon ASR Server", lifespan=lifespan)
 
@@ -50,43 +68,50 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+# ============================
+# Endpoints
+# ============================
+
+
 @app.post("/transcribe/")
-async def transcribe_file(file: UploadFile = File(...)):
+async def transcribe(
+    file: UploadFile = File(...),
+    engine: TyphoonASREngine = Depends(get_engine),
+) -> dict:
     logger.info(f"Received file for transcription: {file.filename}")
-    
-    temp_filename = f"upload_{uuid.uuid4().hex}.wav"
     try:
-        # Read the uploaded data
-        audio_data = await file.read()
-        
-        # We assume the incoming data is raw PCM (s16le, 16kHz, mono) 
-        # because that's what our client sends. To make it a valid WAV:
-        with wave.open(temp_filename, "wb") as wf:
-            wf.setnchannels(CHANNELS)
-            wf.setsampwidth(SAMPLE_WIDTH)
-            wf.setframerate(SAMPLE_RATE)
-            wf.writeframes(audio_data)
-        
-        # Transcribe using the optimized global engine
-        engine = TyphoonASREngine.get_instance()
-        text = engine.transcribe_file(temp_filename)
-        save_capture(temp_filename, text)
-        
-        if text:
-            logger.info(f"Successfully transcribed: {text}")
-        else:
-            logger.warn("No text transcribed from received audio.")
-            
-        return {"status": "success", "text": text}
-    except Exception as e:
-        import traceback
-        logger.error(f"File transcription error: {str(e)}")
-        logger.error(traceback.format_exc())
-        return {"status": "error", "message": f"{type(e).__name__}: {str(e)}"}
-    finally:
-        if os.path.exists(temp_filename):
-            os.remove(temp_filename)
+        data = await file.read()
+        text = await run_in_threadpool(transcribe_upload, engine, data)
+    except Exception as error:
+        logger.exception("File transcription error")
+        return {"status": "error", "message": f"{type(error).__name__}: {error}"}
+    log_transcript(text)
+    return {"status": "success", "text": text}
+
+
+@app.get("/health")
+def health(engine: TyphoonASREngine = Depends(get_engine)) -> dict:
+    return {
+        "model": engine.model_name,
+        "device": engine.device,
+        "boost": boost_state(engine),
+    }
+
+
+@app.get("/boost")
+def read_boost(engine: TyphoonASREngine = Depends(get_engine)) -> dict:
+    return boost_state(engine)
+
+
+@app.put("/boost")
+def update_boost(update: BoostUpdate, engine: TyphoonASREngine = Depends(get_engine)) -> dict:
+    engine.set_boost(clean_phrases(update.phrases), update.alpha)
+    return boost_state(engine)
+
+
+# ============================
+# Entry point
+# ============================
 
 if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+    uvicorn.run(app, host=ASR_HOST, port=ASR_PORT)
