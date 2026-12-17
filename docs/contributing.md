@@ -17,6 +17,8 @@ Start it the way a release runs it:
 uv run task start
 ```
 
+Or use the same commands as a user: `./setup.sh install`, `./setup.sh start`, `./setup.sh stop`, `./setup.sh uninstall`. `setup.sh` runs everything through `uv`.
+
 ## Tests
 
 The tests use a fake engine. They do not load the model, so no GPU is needed.
@@ -26,14 +28,6 @@ uv run task test
 ```
 
 The test run sets `ASR_SKIP_PRELOAD=1`. This stops the app from loading the model at startup.
-
-## Docker
-
-```bash
-docker compose build
-```
-
-`Dockerfile` installs locked deps with uv; `docker-compose.yml` adds the GPU and the model cache volume.
 
 ## Code layout
 

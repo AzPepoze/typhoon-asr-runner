@@ -1,4 +1,4 @@
-# Typhoon ASR Docker
+# Typhoon ASR Server
 
 A Thai speech-to-text server. You send it audio, and it sends back the text. It runs on [Typhoon ASR](https://github.com/scb-10x/typhoon-asr) and has a small HTTP API built with FastAPI.
 
@@ -11,11 +11,13 @@ A Thai speech-to-text server. You send it audio, and it sends back the text. It 
 ## Install
 
 1. Open a terminal in the project folder.
-2. Install the dependencies:
+2. Install the dependencies and create the settings file:
 
    ```bash
-   uv sync
+   ./setup.sh install
    ```
+
+   This uses `uv` to install everything into `.venv`.
 
 ## Configure
 
@@ -47,20 +49,24 @@ curl http://localhost:8000/v1/models -H "Authorization: Bearer <your-key>"
 ## Start
 
 ```bash
-uv run task start
+./setup.sh start
 ```
 
-The server runs at `http://localhost:8000`. Stop it with `Ctrl+C`.
+The server runs at `http://localhost:8000`. The first start downloads the model, so it can take a while. The log is in `.run/server.log`.
 
-## Start with Docker
-
-You need Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/) for GPU.
+## Stop
 
 ```bash
-docker compose up -d --build
+./setup.sh stop
 ```
 
-The model downloads on first start and is kept in the `hf-cache` volume. Settings come from `.env`.
+## Uninstall
+
+```bash
+./setup.sh uninstall
+```
+
+This stops the server and removes `.venv`. It keeps your `.env` and the model cache in `~/.cache/huggingface`. Delete the cache by hand if you want the space back.
 
 ## Use the API
 
@@ -145,7 +151,7 @@ curl http://localhost:8000/health
   "model": "scb10x/typhoon-asr-realtime",
   "device": "cuda",
   "boost": {
-    "phrases": ["เมเปิ้ล"],
+    "phrases": [],
     "alpha": 3.0
   }
 }
