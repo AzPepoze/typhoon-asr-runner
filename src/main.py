@@ -1,7 +1,8 @@
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import Depends, FastAPI, File, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import PlainTextResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
@@ -87,6 +88,31 @@ async def transcribe(
         return {"status": "error", "message": f"{type(error).__name__}: {error}"}
     log_transcript(text)
     return {"status": "success", "text": text}
+
+
+@app.post("/v1/audio/transcriptions")
+async def openai_transcribe(
+    file: UploadFile = File(...),
+    model: str = Form(""),
+    response_format: str = Form("json"),
+    engine: TyphoonASREngine = Depends(get_engine),
+):
+    logger.info(f"Received OpenAI-style transcription: {file.filename}")
+    data = await file.read()
+    try:
+        text = await run_in_threadpool(transcribe_upload, engine, data)
+    except Exception as error:
+        logger.exception("File transcription error")
+        raise HTTPException(status_code=400, detail=f"{type(error).__name__}: {error}")
+    log_transcript(text)
+    if response_format == "text":
+        return PlainTextResponse(text)
+    return {"text": text}
+
+
+@app.get("/v1/models")
+def list_models(engine: TyphoonASREngine = Depends(get_engine)) -> dict:
+    return {"object": "list", "data": [{"id": engine.model_name, "object": "model"}]}
 
 
 @app.get("/health")

@@ -4687,7 +4687,7 @@ wheels = [
 ]
 
 [[package]]
-name = "typhoon-asr-server"
+name = "typhoon-asr-docker"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [

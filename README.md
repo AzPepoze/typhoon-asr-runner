@@ -1,4 +1,4 @@
-# Typhoon ASR Server
+# Typhoon ASR Docker
 
 A Thai speech-to-text server. You send it audio, and it sends back the text. It runs on [Typhoon ASR](https://github.com/scb-10x/typhoon-asr) and has a small HTTP API built with FastAPI.
 
@@ -45,6 +45,16 @@ uv run task start
 
 The server runs at `http://localhost:8000`. Stop it with `Ctrl+C`.
 
+## Start with Docker
+
+You need Docker with the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/) for GPU.
+
+```bash
+docker compose up -d --build
+```
+
+The model downloads on first start and is kept in the `hf-cache` volume. Settings come from `.env`.
+
 ## Use the API
 
 ### Transcribe audio
@@ -88,6 +98,31 @@ Response when it fails:
   "status": "error",
   "message": "ValueError: empty audio"
 }
+```
+
+### OpenAI-style transcription (for LiteLLM)
+
+`POST /v1/audio/transcriptions` works like the OpenAI endpoint. Form fields: `file`, `model` (ignored), `response_format` (`json` or `text`).
+
+```bash
+curl http://localhost:8000/v1/audio/transcriptions -F "file=@sample.wav" -F "model=typhoon"
+```
+
+```json
+{"text": "สวัสดีครับ"}
+```
+
+To use it from LiteLLM, add this to the LiteLLM `config.yaml`:
+
+```yaml
+model_list:
+  - model_name: typhoon-asr
+    litellm_params:
+      model: openai/typhoon-asr
+      api_base: http://localhost:8000/v1
+      api_key: none
+    model_info:
+      mode: audio_transcription
 ```
 
 ### Check the server

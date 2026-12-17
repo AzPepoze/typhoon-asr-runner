@@ -1,5 +1,5 @@
 [project]
-name = "typhoon-asr-server"
+name = "typhoon-asr-docker"
 version = "0.1.0"
 description = "Thai speech-to-text HTTP server built with FastAPI and Typhoon ASR."
 readme = "README.md"

@@ -27,6 +27,14 @@ uv run task test
 
 The test run sets `ASR_SKIP_PRELOAD=1`. This stops the app from loading the model at startup.
 
+## Docker
+
+```bash
+docker compose build
+```
+
+`Dockerfile` installs locked deps with uv; `docker-compose.yml` adds the GPU and the model cache volume.
+
 ## Code layout
 
 | Path | What it does |

@@ -131,3 +131,32 @@ def test_boost_put_then_get_round_trip(client):
 def test_boost_put_negative_alpha_is_rejected(client):
     response = client.put("/boost", json={"phrases": [], "alpha": -1})
     assert response.status_code == 422
+
+
+def post_openai_audio(client, data: bytes, response_format: str = "json"):
+    files = {"file": ("audio.pcm", data, "application/octet-stream")}
+    form = {"model": "any", "response_format": response_format}
+    return client.post("/v1/audio/transcriptions", files=files, data=form)
+
+
+def test_openai_transcription_returns_json_text(client):
+    response = post_openai_audio(client, np.array([1, 2], dtype="<i2").tobytes())
+    assert response.status_code == 200
+    assert response.json() == {"text": "สวัสดี"}
+
+
+def test_openai_transcription_returns_plain_text(client):
+    response = post_openai_audio(client, np.array([1, 2], dtype="<i2").tobytes(), "text")
+    assert response.status_code == 200
+    assert response.text == "สวัสดี"
+
+
+def test_openai_transcription_empty_upload_is_400(client):
+    assert post_openai_audio(client, b"").status_code == 400
+
+
+def test_openai_models_lists_engine_model(client):
+    assert client.get("/v1/models").json() == {
+        "object": "list",
+        "data": [{"id": "fake/model", "object": "model"}],
+    }
