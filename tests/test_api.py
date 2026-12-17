@@ -27,6 +27,7 @@ class FakeEngine:
         self.last_samples = None
         self.boost_phrases = ["เมเปิ้ล"]
         self.boost_alpha = 3.0
+        self.boost_active = True
 
     def transcribe_array(self, samples):
         if self.error is not None:
@@ -96,7 +97,7 @@ def test_health_reports_model_and_boost(client):
     assert body == {
         "model": "fake/model",
         "device": "cpu",
-        "boost": {"phrases": ["เมเปิ้ล"], "alpha": 3.0},
+        "boost": {"enabled": True, "phrases": ["เมเปิ้ล"], "alpha": 3.0},
     }
 
 
@@ -119,13 +120,14 @@ def test_transcribe_reports_empty_upload_as_error(client):
 
 
 def test_boost_get_returns_current_settings(client):
-    assert client.get("/boost").json() == {"phrases": ["เมเปิ้ล"], "alpha": 3.0}
+    assert client.get("/boost").json() == {"enabled": True, "phrases": ["เมเปิ้ล"], "alpha": 3.0}
 
 
 def test_boost_put_then_get_round_trip(client):
     body = {"phrases": ["เมเปิ้ล", "Maple"], "alpha": 2.5}
-    assert client.put("/boost", json=body).json() == body
-    assert client.get("/boost").json() == body
+    expected = {**body, "enabled": True}
+    assert client.put("/boost", json=body).json() == expected
+    assert client.get("/boost").json() == expected
 
 
 def test_boost_put_negative_alpha_is_rejected(client):

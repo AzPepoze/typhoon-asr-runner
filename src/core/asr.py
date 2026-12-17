@@ -6,7 +6,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from src.config import ASR_BOOST_ALPHA, ASR_BOOST_PHRASES, ASR_MODEL, SAMPLE_RATE, logger
+from src.config import ASR_BOOST, ASR_BOOST_ALPHA, ASR_BOOST_PHRASES, ASR_MODEL, SAMPLE_RATE, logger
 
 # ============================
 # Config
@@ -81,12 +81,16 @@ class TyphoonASREngine:
         self.set_boost(ASR_BOOST_PHRASES, ASR_BOOST_ALPHA)
         logger.info("Typhoon ASR model loaded successfully.")
 
+    @property
+    def boost_active(self) -> bool:
+        return self._boost_applied
+
     def set_boost(self, phrases: list[str], alpha: float) -> None:
-        """Biases decoding toward key phrases. Blank phrases or alpha 0 keep the model's own decoding."""
+        """Biases decoding toward key phrases. Only applied when ASR_BOOST is on; otherwise the model's own decoding is kept."""
         from omegaconf import OmegaConf
 
         with self._lock:
-            if boost_enabled(phrases, alpha):
+            if ASR_BOOST and boost_enabled(phrases, alpha):
                 self.model.change_decoding_strategy(OmegaConf.create(build_boost_strategy(phrases, alpha)))
                 self._boost_applied = True
             elif self._boost_applied:
@@ -94,7 +98,7 @@ class TyphoonASREngine:
                 self._boost_applied = False
             self.boost_phrases = list(phrases)
             self.boost_alpha = alpha
-        logger.info(f"ASR word boost: phrases={phrases} alpha={alpha}")
+        logger.info(f"ASR word boost: active={self._boost_applied} phrases={phrases} alpha={alpha}")
 
     def transcribe_array(self, samples: np.ndarray) -> str:
         audio = normalize_peak(samples)

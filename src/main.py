@@ -40,7 +40,7 @@ def require_api_key(authorization: str = Header("")) -> None:
 
 
 def boost_state(engine: TyphoonASREngine) -> dict:
-    return {"phrases": engine.boost_phrases, "alpha": engine.boost_alpha}
+    return {"enabled": engine.boost_active, "phrases": engine.boost_phrases, "alpha": engine.boost_alpha}
 
 
 def transcribe_upload(engine: TyphoonASREngine, data: bytes) -> str:

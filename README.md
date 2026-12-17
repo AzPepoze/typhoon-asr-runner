@@ -34,6 +34,7 @@ A Thai speech-to-text server. You send it audio, and it sends back the text. It 
 | `ASR_MODEL` | `scb10x/typhoon-asr-realtime` | Model to load |
 | `ASR_HOST` | `0.0.0.0` | Address the server listens on |
 | `ASR_PORT` | `8000` | Port the server listens on |
+| `ASR_BOOST` | `off` | Word boost on or off when the server starts. Needs about 1 GB of free GPU memory when on |
 | `ASR_BOOST_PHRASES` | blank | Words to favour, separated by commas |
 | `ASR_BOOST_ALPHA` | `3.0` | How strongly to favour those words. `0` turns it off |
 | `ASR_API_KEY` | blank | If set, clients must send `Authorization: Bearer <key>`. Blank means no auth |
@@ -151,6 +152,7 @@ curl http://localhost:8000/health
   "model": "scb10x/typhoon-asr-realtime",
   "device": "cuda",
   "boost": {
+    "enabled": false,
     "phrases": [],
     "alpha": 3.0
   }
@@ -167,7 +169,7 @@ curl http://localhost:8000/boost
 
 ### Change the word boost
 
-`PUT /boost` changes the phrases and strength while the server runs. `alpha` must be 0 or more. Set it to `0` to turn the boost off.
+`PUT /boost` changes the phrases and strength while the server runs. `alpha` must be 0 or more. Set it to `0` to stop boosting. Boost only applies when `ASR_BOOST=on`. With `ASR_BOOST=off`, the new values are saved but not used. `enabled` shows whether boost is applied.
 
 ```bash
 curl -X PUT http://localhost:8000/boost \

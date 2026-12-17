@@ -18,6 +18,7 @@ SAMPLE_WIDTH = 2  # 16-bit audio = 2 bytes
 DEFAULT_MODEL = "scb10x/typhoon-asr-realtime"
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8000
+DEFAULT_BOOST = "off"
 DEFAULT_BOOST_PHRASES = ""
 DEFAULT_BOOST_ALPHA = 3.0
 
@@ -62,6 +63,15 @@ def parse_phrases(text: str) -> list[str]:
     return clean_phrases(text.split(","))
 
 
+def parse_on_off(text: str) -> bool:
+    value = text.strip().lower()
+    if value in ("", "off"):
+        return False
+    if value == "on":
+        return True
+    raise ValueError(f"ASR_BOOST must be 'on' or 'off', got {text!r}")
+
+
 # ============================
 # Settings
 # ============================
@@ -70,6 +80,7 @@ SETTINGS = read_settings()
 ASR_MODEL = SETTINGS.get("ASR_MODEL", DEFAULT_MODEL)
 ASR_HOST = SETTINGS.get("ASR_HOST", DEFAULT_HOST)
 ASR_PORT = int(SETTINGS.get("ASR_PORT", DEFAULT_PORT))
+ASR_BOOST = parse_on_off(SETTINGS.get("ASR_BOOST", DEFAULT_BOOST))
 ASR_BOOST_PHRASES = parse_phrases(SETTINGS.get("ASR_BOOST_PHRASES", DEFAULT_BOOST_PHRASES))
 ASR_BOOST_ALPHA = float(SETTINGS.get("ASR_BOOST_ALPHA", DEFAULT_BOOST_ALPHA))
 ASR_API_KEY = SETTINGS.get("ASR_API_KEY", "")  # blank = no auth
