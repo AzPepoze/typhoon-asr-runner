@@ -18,7 +18,7 @@ SAMPLE_WIDTH = 2  # 16-bit audio = 2 bytes
 DEFAULT_MODEL = "scb10x/typhoon-asr-realtime"
 DEFAULT_HOST = "0.0.0.0"
 DEFAULT_PORT = 8000
-DEFAULT_BOOST_PHRASES = "เมเปิ้ล"
+DEFAULT_BOOST_PHRASES = ""
 DEFAULT_BOOST_ALPHA = 3.0
 
 # ============================

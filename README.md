@@ -32,7 +32,7 @@ A Thai speech-to-text server. You send it audio, and it sends back the text. It 
 | `ASR_MODEL` | `scb10x/typhoon-asr-realtime` | Model to load |
 | `ASR_HOST` | `0.0.0.0` | Address the server listens on |
 | `ASR_PORT` | `8000` | Port the server listens on |
-| `ASR_BOOST_PHRASES` | `เมเปิ้ล` | Words to favour, separated by commas |
+| `ASR_BOOST_PHRASES` | blank | Words to favour, separated by commas |
 | `ASR_BOOST_ALPHA` | `3.0` | How strongly to favour those words. `0` turns it off |
 
 Environment variables set in your shell win over `.env`.
