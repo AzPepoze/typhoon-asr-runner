@@ -1,3 +1,4 @@
+import copy
 import tempfile
 import threading
 from pathlib import Path
@@ -19,9 +20,11 @@ PEAK_EPSILON = 1e-8
 # ============================
 
 
-def build_decoding_strategy(phrases: list[str], alpha: float) -> dict:
-    if not phrases or alpha <= 0:
-        return {"strategy": "greedy_batch"}
+def boost_enabled(phrases: list[str], alpha: float) -> bool:
+    return bool(phrases) and alpha > 0
+
+
+def build_boost_strategy(phrases: list[str], alpha: float) -> dict:
     boosting_tree = {"key_phrases_list": phrases, "source_lang": BOOST_SOURCE_LANG}
     greedy = {"boosting_tree": boosting_tree, "boosting_tree_alpha": alpha}
     return {"strategy": "greedy_batch", "greedy": greedy}
@@ -71,18 +74,24 @@ class TyphoonASREngine:
             map_location=self.device,
         )
         self.model.eval()
+        self._default_decoding = copy.deepcopy(self.model.cfg.decoding)
+        self._boost_applied = False
         self.boost_phrases: list[str] = []
         self.boost_alpha = 0.0
         self.set_boost(ASR_BOOST_PHRASES, ASR_BOOST_ALPHA)
         logger.info("Typhoon ASR model loaded successfully.")
 
     def set_boost(self, phrases: list[str], alpha: float) -> None:
-        """Biases decoding toward key phrases. Alpha 0 or no phrases turns it off."""
+        """Biases decoding toward key phrases. Blank phrases or alpha 0 keep the model's own decoding."""
         from omegaconf import OmegaConf
 
-        strategy = OmegaConf.create(build_decoding_strategy(phrases, alpha))
         with self._lock:
-            self.model.change_decoding_strategy(strategy)
+            if boost_enabled(phrases, alpha):
+                self.model.change_decoding_strategy(OmegaConf.create(build_boost_strategy(phrases, alpha)))
+                self._boost_applied = True
+            elif self._boost_applied:
+                self.model.change_decoding_strategy(self._default_decoding)
+                self._boost_applied = False
             self.boost_phrases = list(phrases)
             self.boost_alpha = alpha
         logger.info(f"ASR word boost: phrases={phrases} alpha={alpha}")
