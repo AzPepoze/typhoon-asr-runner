@@ -1,13 +1,14 @@
+import secrets
 from contextlib import asynccontextmanager
 
 import uvicorn
-from fastapi import Depends, FastAPI, File, Form, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, File, Form, Header, HTTPException, UploadFile
 from fastapi.responses import PlainTextResponse
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
-from src.config import ASR_HOST, ASR_PORT, ASR_SKIP_PRELOAD, clean_phrases, logger
+from src.config import ASR_API_KEY, ASR_HOST, ASR_PORT, ASR_SKIP_PRELOAD, clean_phrases, logger
 from src.core.asr import TyphoonASREngine
 from src.core.audio import decode_upload
 
@@ -28,6 +29,14 @@ class BoostUpdate(BaseModel):
 
 def get_engine() -> TyphoonASREngine:
     return TyphoonASREngine.get_instance()
+
+
+def require_api_key(authorization: str = Header("")) -> None:
+    if not ASR_API_KEY:
+        return
+    expected = f"Bearer {ASR_API_KEY}".encode("utf-8")
+    if not secrets.compare_digest(authorization.encode("utf-8"), expected):
+        raise HTTPException(status_code=401, detail="Invalid or missing API key")
 
 
 def boost_state(engine: TyphoonASREngine) -> dict:
@@ -74,7 +83,7 @@ app.add_middleware(
 # ============================
 
 
-@app.post("/transcribe/")
+@app.post("/transcribe/", dependencies=[Depends(require_api_key)])
 async def transcribe(
     file: UploadFile = File(...),
     engine: TyphoonASREngine = Depends(get_engine),
@@ -90,7 +99,7 @@ async def transcribe(
     return {"status": "success", "text": text}
 
 
-@app.post("/v1/audio/transcriptions")
+@app.post("/v1/audio/transcriptions", dependencies=[Depends(require_api_key)])
 async def openai_transcribe(
     file: UploadFile = File(...),
     model: str = Form(""),
@@ -110,7 +119,7 @@ async def openai_transcribe(
     return {"text": text}
 
 
-@app.get("/v1/models")
+@app.get("/v1/models", dependencies=[Depends(require_api_key)])
 def list_models(engine: TyphoonASREngine = Depends(get_engine)) -> dict:
     return {"object": "list", "data": [{"id": engine.model_name, "object": "model"}]}
 
@@ -124,12 +133,12 @@ def health(engine: TyphoonASREngine = Depends(get_engine)) -> dict:
     }
 
 
-@app.get("/boost")
+@app.get("/boost", dependencies=[Depends(require_api_key)])
 def read_boost(engine: TyphoonASREngine = Depends(get_engine)) -> dict:
     return boost_state(engine)
 
 
-@app.put("/boost")
+@app.put("/boost", dependencies=[Depends(require_api_key)])
 def update_boost(update: BoostUpdate, engine: TyphoonASREngine = Depends(get_engine)) -> dict:
     engine.set_boost(clean_phrases(update.phrases), update.alpha)
     return boost_state(engine)

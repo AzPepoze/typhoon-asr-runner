@@ -72,6 +72,7 @@ ASR_HOST = SETTINGS.get("ASR_HOST", DEFAULT_HOST)
 ASR_PORT = int(SETTINGS.get("ASR_PORT", DEFAULT_PORT))
 ASR_BOOST_PHRASES = parse_phrases(SETTINGS.get("ASR_BOOST_PHRASES", DEFAULT_BOOST_PHRASES))
 ASR_BOOST_ALPHA = float(SETTINGS.get("ASR_BOOST_ALPHA", DEFAULT_BOOST_ALPHA))
+ASR_API_KEY = SETTINGS.get("ASR_API_KEY", "")  # blank = no auth
 ASR_SKIP_PRELOAD = SETTINGS.get("ASR_SKIP_PRELOAD", "0") == "1"  # tests only: do not load the model at startup
 
 logger = setup_logger()

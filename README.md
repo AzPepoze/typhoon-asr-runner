@@ -34,8 +34,15 @@ A Thai speech-to-text server. You send it audio, and it sends back the text. It 
 | `ASR_PORT` | `8000` | Port the server listens on |
 | `ASR_BOOST_PHRASES` | blank | Words to favour, separated by commas |
 | `ASR_BOOST_ALPHA` | `3.0` | How strongly to favour those words. `0` turns it off |
+| `ASR_API_KEY` | blank | If set, clients must send `Authorization: Bearer <key>`. Blank means no auth |
 
 Environment variables set in your shell win over `.env`.
+
+With `ASR_API_KEY` set, every endpoint except `GET /health` needs the header:
+
+```bash
+curl http://localhost:8000/v1/models -H "Authorization: Bearer <your-key>"
+```
 
 ## Start
 
@@ -120,7 +127,7 @@ model_list:
     litellm_params:
       model: openai/typhoon-asr
       api_base: http://localhost:8000/v1
-      api_key: none
+      api_key: none  # or your ASR_API_KEY if it is set
     model_info:
       mode: audio_transcription
 ```

@@ -160,3 +160,43 @@ def test_openai_models_lists_engine_model(client):
         "object": "list",
         "data": [{"id": "fake/model", "object": "model"}],
     }
+
+
+def test_no_api_key_configured_allows_requests_without_header(client, monkeypatch):
+    monkeypatch.setattr("src.main.ASR_API_KEY", "")
+    assert client.get("/v1/models").status_code == 200
+
+
+def test_api_key_set_rejects_missing_header(client, monkeypatch):
+    monkeypatch.setattr("src.main.ASR_API_KEY", "secret")
+    assert client.get("/v1/models").status_code == 401
+    assert client.get("/boost").status_code == 401
+
+
+def test_api_key_set_rejects_wrong_key(client, monkeypatch):
+    monkeypatch.setattr("src.main.ASR_API_KEY", "secret")
+    headers = {"Authorization": "Bearer wrong"}
+    assert client.get("/v1/models", headers=headers).status_code == 401
+
+
+def test_api_key_set_accepts_correct_key(client, monkeypatch):
+    monkeypatch.setattr("src.main.ASR_API_KEY", "secret")
+    headers = {"Authorization": "Bearer secret"}
+    assert client.get("/v1/models", headers=headers).status_code == 200
+
+
+def test_api_key_set_guards_transcription(client, monkeypatch):
+    monkeypatch.setattr("src.main.ASR_API_KEY", "secret")
+    pcm = np.array([1, 2], dtype="<i2").tobytes()
+    assert post_audio(client, pcm).status_code == 401
+    headers = {"Authorization": "Bearer secret"}
+    assert client.post(
+        "/transcribe/",
+        files={"file": ("audio.pcm", pcm, "application/octet-stream")},
+        headers=headers,
+    ).status_code == 200
+
+
+def test_health_stays_open_when_api_key_set(client, monkeypatch):
+    monkeypatch.setattr("src.main.ASR_API_KEY", "secret")
+    assert client.get("/health").status_code == 200
